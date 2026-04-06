@@ -1,3 +1,14 @@
+---
+title: Persona Bot
+emoji: 🤖
+colorFrom: blue
+colorTo: purple
+sdk: streamlit
+sdk_version: "1.56.0"
+app_file: app/ui/streamlit_app.py
+pinned: false
+---
+
 # PersonaBot 🤖
 
 A conversational AI chatbot that acts as **you** on your personal website. Visitors can ask questions about your career, skills, and experience — and the bot answers on your behalf. If someone wants to get in touch, the bot collects their email and sends you a notification instantly via Pushover.
