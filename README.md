@@ -131,7 +131,7 @@ cd Persona-Bot
 ### 2. Create a virtual environment
 
 ```bash
-python -m venv .venv
+uv venv
 ```
 
 Activate it:
@@ -141,7 +141,7 @@ Activate it:
 ### 3. Install dependencies
 
 ```bash
-pip install -e .
+uv sync
 ```
 
 ### 4. Set up your `.env` file
@@ -167,7 +167,7 @@ OWNER_NAME=Your Full Name
 ### 6. Run the app
 
 ```bash
-python main.py
+uv run main.py
 ```
 
 Or directly:
