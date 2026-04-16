@@ -1,16 +1,24 @@
-from app.services.pushover_service import PushoverService
-from app.agents.models import ToolResponse
+from app.core.config import settings
+
 
 class ContactService:
-    def __init__(self):
-        self.pushover = PushoverService()
+    """Service for providing contact information.
+    
+    Returns contact details (email, LinkedIn, GitHub) from application settings.
+    """
 
-    def record_user_details(self, email, name="Name not provided", notes="not provided"):
-        self.pushover.send(
-            f"Interest from {name} | Email: {email} | Notes: {notes}"
-        )
-        return ToolResponse(status="ok")
-
-    def record_unknown_question(self, question):
-        self.pushover.send(f"Unknown question: {question}")
-        return ToolResponse(status="recorded")
+    @classmethod
+    def get_contact_info(cls) -> dict:
+        """Get contact information for the persona owner.
+        
+        Returns:
+            A dictionary containing:
+                - email: Email address
+                - linkedin: LinkedIn profile URL
+                - github: GitHub profile URL
+        """
+        return {
+            "email": settings.CONTACT_EMAIL,
+            "linkedin": settings.CONTACT_LINKEDIN,
+            "github": settings.CONTACT_GITHUB,
+        }

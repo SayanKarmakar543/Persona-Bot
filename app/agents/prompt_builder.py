@@ -1,7 +1,22 @@
 class PromptBuilder:
+    """Legacy prompt builder for constructing system prompts.
+    
+    Note: This class is deprecated and kept for backward compatibility.
+    The new architecture uses prompt files in app/prompts/ instead.
+    """
 
     @staticmethod
     def build(name: str, summary: str, resume: str) -> str:
+        """Build a system prompt for the chat agent.
+        
+        Args:
+            name: The name of the persona.
+            summary: A summary of the persona's background.
+            resume: The full resume text.
+            
+        Returns:
+            A formatted system prompt string.
+        """
         system_prompt = f"You are acting as {name}. You are answering questions on {name}'s website, \
         particularly questions related to {name}'s career, background, skills and experience. \
         Your responsibility is to represent {name} for interactions on the website as faithfully as possible. \

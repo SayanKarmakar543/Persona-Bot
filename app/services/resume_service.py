@@ -1,22 +1,42 @@
-from pypdf import PdfReader
-from app.config import settings
+from app.services.file_service import FileService
+from app.core.constants import RESUME_SUMMARY_MAX_LENGTH
+
 
 class ResumeService:
-    def load_resume(self):
-        try:
-            reader = PdfReader(settings.RESUME_PATH)
-            text = ""
-            for page in reader.pages:
-                page_text = page.extract_text()
-                if page_text:
-                    text += page_text
-            return text
-        except FileNotFoundError:
-            raise FileNotFoundError(f"Resume PDF not found at: {settings.RESUME_PATH}")
+    """Service for loading and processing resume data.
+    
+    Provides methods to retrieve the full resume text or a truncated summary.
+    """
+    
+    RESUME_PATH = "data/Sayan-Resume.pdf"
 
-    def load_summary(self):
-        try:
-            with open(settings.SUMMARY_PATH, "r", encoding="utf-8") as f:
-                return f.read()
-        except FileNotFoundError:
-            raise FileNotFoundError(f"Summary file not found at: {settings.SUMMARY_PATH}")
+    @classmethod
+    def get_resume_text(cls) -> str:
+        """Get the full text content of the resume.
+        
+        Returns:
+            The complete resume text extracted from the PDF.
+            
+        Raises:
+            FileNotFoundError: If the resume PDF is not found.
+            RuntimeError: If there's an error reading the PDF.
+        """
+        return FileService.read_pdf(cls.RESUME_PATH)
+
+    @classmethod
+    def get_resume_summary(cls) -> str:
+        """Get a truncated summary of the resume.
+        
+        Returns the first N characters of the resume, where N is defined by
+        RESUME_SUMMARY_MAX_LENGTH constant.
+        
+        Returns:
+            A truncated version of the resume text.
+            
+        Raises:
+            FileNotFoundError: If the resume PDF is not found.
+            RuntimeError: If there's an error reading the PDF.
+        """
+        text = cls.get_resume_text()
+
+        return text[:RESUME_SUMMARY_MAX_LENGTH]

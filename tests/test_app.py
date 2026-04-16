@@ -1,143 +1,215 @@
-import json
 import pytest
-from unittest.mock import MagicMock, mock_open, patch
-from app.agents.models import ToolResponse
-from app.agents.prompt_builder import PromptBuilder
-from app.services.contact_service import ContactService
-from app.services.resume_service import ResumeService
+from unittest.mock import MagicMock, patch, mock_open
+from pathlib import Path
 
 
-# --- PromptBuilder ---
+# --- FileService Tests ---
 
-def test_prompt_builder_contains_name():
-    prompt = PromptBuilder.build("Alice", "summary text", "resume text")
-    assert "Alice" in prompt
+def test_read_text_success():
+    from app.services.file_service import FileService
+    
+    with patch("pathlib.Path.exists", return_value=True):
+        with patch("pathlib.Path.read_text", return_value="Test content"):
+            result = FileService.read_text("test.txt")
+            assert result == "Test content"
 
-def test_prompt_builder_contains_summary_and_resume():
-    prompt = PromptBuilder.build("Alice", "my summary", "my resume")
-    assert "my summary" in prompt
-    assert "my resume" in prompt
+
+def test_read_text_file_not_found():
+    from app.services.file_service import FileService
+    
+    with patch("pathlib.Path.exists", return_value=False):
+        with pytest.raises(FileNotFoundError, match="Text file not found"):
+            FileService.read_text("missing.txt")
 
 
-# --- ResumeService ---
-
-def test_load_summary_returns_content():
-    with patch("builtins.open", mock_open(read_data="Summary content")):
-        service = ResumeService()
-        assert service.load_summary() == "Summary content"
-
-def test_load_summary_raises_on_missing_file():
-    with patch("builtins.open", side_effect=FileNotFoundError):
-        service = ResumeService()
-        with pytest.raises(FileNotFoundError):
-            service.load_summary()
-
-def test_load_resume_raises_on_missing_file():
-    with patch("app.services.resume_service.PdfReader", side_effect=FileNotFoundError):
-        service = ResumeService()
-        with pytest.raises(FileNotFoundError):
-            service.load_resume()
-
-def test_load_resume_extracts_text():
+def test_read_pdf_success():
+    from app.services.file_service import FileService
+    
     mock_page = MagicMock()
-    mock_page.extract_text.return_value = "Page text"
-    mock_reader = MagicMock()
-    mock_reader.pages = [mock_page]
-    with patch("app.services.resume_service.PdfReader", return_value=mock_reader):
-        service = ResumeService()
-        assert service.load_resume() == "Page text"
+    mock_page.extract_text.return_value = "PDF content"
+    mock_pdf = MagicMock()
+    mock_pdf.pages = [mock_page]
+    mock_pdf.__enter__ = MagicMock(return_value=mock_pdf)
+    mock_pdf.__exit__ = MagicMock(return_value=False)
+    
+    with patch("pathlib.Path.exists", return_value=True):
+        with patch("pdfplumber.open", return_value=mock_pdf):
+            result = FileService.read_pdf("test.pdf")
+            assert "PDF content" in result
 
 
-# --- ContactService ---
-
-def test_record_user_details_returns_ok():
-    service = ContactService()
-    service.pushover = MagicMock()
-    result = service.record_user_details(email="test@example.com", name="Bob")
-    assert result == ToolResponse(status="ok")
-    service.pushover.send.assert_called_once()
-
-def test_record_unknown_question_returns_recorded():
-    service = ContactService()
-    service.pushover = MagicMock()
-    result = service.record_unknown_question("What is your salary?")
-    assert result == ToolResponse(status="recorded")
-    service.pushover.send.assert_called_once()
+def test_read_pdf_file_not_found():
+    from app.services.file_service import FileService
+    
+    with patch("pathlib.Path.exists", return_value=False):
+        with pytest.raises(FileNotFoundError, match="PDF file not found"):
+            FileService.read_pdf("missing.pdf")
 
 
-# --- PushoverService ---
+# --- ResumeService Tests ---
+
+def test_get_resume_text():
+    from app.services.resume_service import ResumeService
+    
+    with patch("app.services.file_service.FileService.read_pdf", return_value="Resume text"):
+        result = ResumeService.get_resume_text()
+        assert result == "Resume text"
+
+
+def test_get_resume_summary_truncates():
+    from app.services.resume_service import ResumeService
+    from app.core.constants import RESUME_SUMMARY_MAX_LENGTH
+    
+    long_text = "A" * 5000
+    with patch("app.services.file_service.FileService.read_pdf", return_value=long_text):
+        result = ResumeService.get_resume_summary()
+        assert len(result) == RESUME_SUMMARY_MAX_LENGTH
+
+
+# --- ContactService Tests ---
+
+def test_get_contact_info_returns_dict():
+    from app.services.contact_service import ContactService
+    
+    result = ContactService.get_contact_info()
+    assert isinstance(result, dict)
+    assert "email" in result
+    assert "linkedin" in result
+    assert "github" in result
+
+
+# --- PushoverService Tests ---
 
 def test_pushover_send_success():
     from app.services.pushover_service import PushoverService
+    
+    # Clear cache before test
+    PushoverService._sent_cache.clear()
+    
     mock_response = MagicMock()
-    mock_response.json.return_value = {"status": 1}
-    with patch("app.services.pushover_service.requests.post", return_value=mock_response):
-        service = PushoverService()
-        result = service.send("hello")
-        assert result == {"status": 1}
+    mock_response.status_code = 200
+    mock_response.raise_for_status = MagicMock()
+    
+    with patch("requests.post", return_value=mock_response):
+        with patch("app.services.pushover_service.settings") as mock_settings:
+            mock_settings.PUSHOVER_TOKEN = "test_token"
+            mock_settings.PUSHOVER_USER = "test_user"
+            
+            result = PushoverService.send("Test message")
+            assert "success" in result.lower()
 
-def test_pushover_send_logs_on_failure(caplog):
-    import requests
+
+def test_pushover_send_not_configured():
     from app.services.pushover_service import PushoverService
-    with patch("app.services.pushover_service.requests.post", side_effect=requests.RequestException("timeout")):
-        service = PushoverService()
-        service.send("hello")  # should not raise
-        assert "Pushover notification failed" in caplog.text
+    
+    with patch("app.services.pushover_service.settings") as mock_settings:
+        mock_settings.PUSHOVER_TOKEN = None
+        mock_settings.PUSHOVER_USER = None
+        
+        result = PushoverService.send("Test message")
+        assert "not configured" in result.lower()
 
 
-# --- handle_tool_calls ---
-
-def test_handle_tool_calls_known_tool():
-    from app.tools.handlers import handle_tool_calls
-    tool_call = MagicMock()
-    tool_call.function.name = "record_unknown_question"
-    tool_call.function.arguments = json.dumps({"question": "test?"})
-    tool_call.id = "call_1"
-
-    with patch("app.tools.handlers.contact_service.record_unknown_question",
-               return_value=ToolResponse(status="recorded")):
-        results = handle_tool_calls([tool_call])
-        assert len(results) == 1
-        assert results[0]["role"] == "tool"
-        assert "recorded" in results[0]["content"]
-
-def test_handle_tool_calls_unknown_tool_skipped(caplog):
-    from app.tools.handlers import handle_tool_calls
-    tool_call = MagicMock()
-    tool_call.function.name = "nonexistent_tool"
-    tool_call.function.arguments = json.dumps({})
-    tool_call.id = "call_2"
-
-    results = handle_tool_calls([tool_call])
-    assert results == []
-    assert "Unknown tool called" in caplog.text
+def test_pushover_send_timeout():
+    from app.services.pushover_service import PushoverService
+    import requests
+    
+    # Clear cache before test
+    PushoverService._sent_cache.clear()
+    
+    with patch("requests.post", side_effect=requests.exceptions.Timeout):
+        with patch("app.services.pushover_service.settings") as mock_settings:
+            mock_settings.PUSHOVER_TOKEN = "test_token"
+            mock_settings.PUSHOVER_USER = "test_user"
+            
+            result = PushoverService.send("Timeout test message")
+            assert "timed out" in result.lower()
 
 
-# --- ChatAgent ---
+def test_pushover_send_connection_error():
+    from app.services.pushover_service import PushoverService
+    import requests
+    
+    # Clear cache before test
+    PushoverService._sent_cache.clear()
+    
+    with patch("requests.post", side_effect=requests.exceptions.ConnectionError):
+        with patch("app.services.pushover_service.settings") as mock_settings:
+            mock_settings.PUSHOVER_TOKEN = "test_token"
+            mock_settings.PUSHOVER_USER = "test_user"
+            
+            result = PushoverService.send("Connection error test message")
+            assert "connection error" in result.lower()
 
-def test_chat_agent_returns_final_response():
-    from app.agents.chat_agent import ChatAgent
-    agent = ChatAgent("You are a helpful assistant.")
-    agent.llm = MagicMock()
 
-    mock_choice = MagicMock()
-    mock_choice.finish_reason = "stop"
-    mock_choice.message.content = "Hello!"
-    mock_choice.message.tool_calls = None
-    agent.llm.chat.return_value.choices = [mock_choice]
+# --- Config Tests ---
 
-    response = agent.reply("Hi", [])
-    assert response == "Hello!"
+def test_settings_validates_openai_key():
+    from pydantic import ValidationError
+    
+    with patch.dict("os.environ", {"OPENAI_API_KEY": ""}):
+        with pytest.raises(ValidationError, match="OPENAI_API_KEY is required"):
+            from app.core.config import Settings
+            Settings()
 
-def test_chat_agent_returns_fallback_on_empty_response():
-    from app.agents.chat_agent import ChatAgent
-    agent = ChatAgent("You are a helpful assistant.")
-    agent.llm = MagicMock()
 
-    mock_choice = MagicMock()
-    mock_choice.finish_reason = "stop"
-    mock_choice.message.content = None
-    agent.llm.chat.return_value.choices = [mock_choice]
+def test_settings_validates_model_name():
+    from pydantic import ValidationError
+    
+    with patch.dict("os.environ", {"OPENAI_API_KEY": "sk-test123", "model_name": "invalid-model"}):
+        with pytest.raises(ValidationError, match="Invalid model_name"):
+            from app.core.config import Settings
+            Settings()
 
-    response = agent.reply("Hi", [])
-    assert "could not generate" in response.lower()
+
+def test_settings_validates_log_level():
+    from pydantic import ValidationError
+    
+    with patch.dict("os.environ", {"OPENAI_API_KEY": "sk-test123", "LOG_LEVEL": "INVALID"}):
+        with pytest.raises(ValidationError, match="Invalid LOG_LEVEL"):
+            from app.core.config import Settings
+            Settings()
+
+
+# --- Constants Tests ---
+
+def test_resume_summary_max_length_constant():
+    from app.core.constants import RESUME_SUMMARY_MAX_LENGTH
+    assert RESUME_SUMMARY_MAX_LENGTH == 2500
+
+
+# --- Logging Tests ---
+
+def test_setup_logging_creates_log_dir():
+    from app.core.logging import setup_logging
+    
+    with patch("pathlib.Path.mkdir") as mock_mkdir:
+        with patch("logging.basicConfig"):
+            setup_logging()
+            mock_mkdir.assert_called_once()
+
+
+def test_get_logger_returns_logger():
+    from app.core.logging import get_logger
+    import logging
+    
+    logger = get_logger("test_module")
+    assert isinstance(logger, logging.Logger)
+    assert logger.name == "test_module"
+
+
+# --- PromptBuilder Tests (if still used) ---
+
+def test_prompt_builder_contains_name():
+    from app.agents.prompt_builder import PromptBuilder
+    
+    prompt = PromptBuilder.build("Alice", "summary text", "resume text")
+    assert "Alice" in prompt
+
+
+def test_prompt_builder_contains_summary_and_resume():
+    from app.agents.prompt_builder import PromptBuilder
+    
+    prompt = PromptBuilder.build("Alice", "my summary", "my resume")
+    assert "my summary" in prompt
+    assert "my resume" in prompt

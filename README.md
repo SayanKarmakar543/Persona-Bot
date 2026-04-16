@@ -5,23 +5,23 @@ colorFrom: blue
 colorTo: purple
 sdk: streamlit
 sdk_version: "1.56.0"
-app_file: app/ui/streamlit_app.py
+app_file: main.py
 pinned: false
 ---
 
 # PersonaBot 🤖
 
-A conversational AI chatbot that acts as **you** on your personal website. Visitors can ask questions about your career, skills, and experience — and the bot answers on your behalf. If someone wants to get in touch, the bot collects their email and sends you a notification instantly via Pushover.
+A conversational AI chatbot that acts as **you** on your personal website. Visitors can ask questions about your career, skills, and experience — and the bot answers on your behalf. If someone asks something the bot doesn't know, you get notified instantly via Pushover.
 
 ---
 
 ## How It Works (Simple Version)
 
-1. You upload your resume (PDF) and a short summary
-2. The AI reads them and "becomes" you
+1. You upload your resume (PDF) and configure your contact info
+2. The AI reads your resume and "becomes" you
 3. Visitors chat with the bot on a web page
-4. If someone asks something the bot doesn't know → you get notified
-5. If someone wants to connect → their email is sent to you via Pushover
+4. The bot uses specialized agents to handle different types of questions
+5. If someone asks something unrelated → you get notified via Pushover
 
 ---
 
@@ -30,9 +30,10 @@ A conversational AI chatbot that acts as **you** on your personal website. Visit
 | What | Tool |
 |------|------|
 | UI | Streamlit |
-| AI Model | Llama 3.3 70B via Groq |
+| AI Model | GPT-4o-mini via OpenAI |
+| Agent Framework | OpenAI Agents |
 | Notifications | Pushover |
-| PDF Parsing | pypdf |
+| PDF Parsing | pdfplumber |
 | Language | Python 3.13 |
 
 ---
@@ -43,28 +44,47 @@ A conversational AI chatbot that acts as **you** on your personal website. Visit
 Persona-Bot/
 ├── app/
 │   ├── agents/
-│   │   ├── chat_agent.py       # Runs the conversation loop with the LLM
-│   │   ├── prompt_builder.py   # Builds the system prompt from resume + summary
-│   │   └── models.py           # Pydantic response models
+│   │   ├── chat_agent.py           # Main chat agent
+│   │   ├── routing_agent.py        # Routes to specialist agents
+│   │   ├── resume_agent.py         # Handles resume questions
+│   │   ├── contact_agent.py        # Handles contact info questions
+│   │   ├── notification_agent.py   # Handles unknown questions
+│   │   └── prompt_builder.py       # Legacy prompt builder
+│   ├── core/
+│   │   ├── config.py               # Settings and environment variables
+│   │   ├── constants.py            # Application constants
+│   │   └── logging.py              # Logging configuration
+│   ├── prompts/
+│   │   ├── system_prompt.txt       # Main agent instructions
+│   │   └── resume_prompt.txt       # Resume agent instructions
 │   ├── services/
-│   │   ├── llm_service.py      # Talks to Groq API
-│   │   ├── resume_service.py   # Reads PDF and summary file
-│   │   ├── contact_service.py  # Records user details and unknown questions
-│   │   └── pushover_service.py # Sends push notifications
+│   │   ├── llm_service.py          # OpenAI API client
+│   │   ├── resume_service.py       # Resume loading and processing
+│   │   ├── contact_service.py      # Contact information provider
+│   │   ├── pushover_service.py     # Push notifications
+│   │   └── file_service.py         # File reading utilities
 │   ├── tools/
-│   │   ├── definitions.py      # Tool schemas sent to the LLM
-│   │   └── handlers.py         # Executes tool calls from the LLM
+│   │   ├── resume_tool.py          # Resume retrieval tools
+│   │   ├── contact_tool.py         # Contact info tools
+│   │   └── notification_tool.py    # Notification tools
 │   ├── ui/
-│   │   └── streamlit_app.py    # The chat web page
-│   └── config.py               # All settings and environment variables
+│   │   ├── streamlit_app.py        # The chat web page
+│   │   ├── session_state.py        # Session management
+│   │   └── components.py           # UI components
+│   └── workflows/
+│       └── conversation_workflow.py # Main conversation flow
 ├── data/
-│   ├── Sayan-Resume.pdf        # Your resume
-│   └── summary.txt             # Short bio / LinkedIn summary
+│   └── Sayan-Resume.pdf            # Your resume
+├── logs/
+│   └── persona_bot.log             # Application logs
 ├── tests/
-│   └── test_app.py             # Unit tests
-├── main.py                     # Entry point
-├── pyproject.toml
-└── .env                        # Your secret keys (never commit this!)
+│   └── test_app.py                 # Unit tests
+├── main.py                         # Entry point
+├── pyproject.toml                  # Project dependencies
+├── requirements.txt                # Pip dependencies
+├── Dockerfile                      # Docker configuration
+├── .env                            # Your secret keys (never commit!)
+└── .env.example                    # Template for environment variables
 ```
 
 ---
@@ -79,53 +99,37 @@ Persona-Bot/
                         │ user message
                         ▼
 ┌─────────────────────────────────────────────────────┐
-│                   ChatAgent                          │
-│         (manages conversation loop)                  │
-└───────┬───────────────────────────┬─────────────────┘
-        │ sends messages            │ executes tool calls
-        ▼                           ▼
-┌───────────────┐         ┌─────────────────────────┐
-│  LLMService   │         │      Tool Handlers       │
-│  (Groq API)   │         │  record_user_details     │
-│  Llama 3.3    │         │  record_unknown_question │
-└───────────────┘         └────────────┬────────────┘
-                                       │
-                          ┌────────────▼────────────┐
-                          │    ContactService        │
-                          └────────────┬────────────┘
-                                       │
-                          ┌────────────▼────────────┐
-                          │    PushoverService       │
-                          │  (Push Notification)     │
-                          └─────────────────────────┘
-```
-
----
-
-## Sequence Diagram
-
-```
-Visitor          Streamlit UI       ChatAgent        Groq LLM         Pushover
-   │                  │                 │                │                │
-   │── types msg ────▶│                 │                │                │
-   │                  │── reply() ─────▶│                │                │
-   │                  │                 │── chat() ─────▶│                │
-   │                  │                 │◀── response ───│                │
-   │                  │                 │                │                │
-   │                  │         [if tool_call]           │                │
-   │                  │                 │── handle_tool_calls()           │
-   │                  │                 │                │                │
-   │                  │         [record_user_details]    │                │
-   │                  │                 │────────────────────── notify ──▶│
-   │                  │                 │                │                │
-   │                  │         [record_unknown_question]│                │
-   │                  │                 │────────────────────── notify ──▶│
-   │                  │                 │                │                │
-   │                  │         [after tool call, loop back to LLM]       │
-   │                  │                 │── chat() ─────▶│                │
-   │                  │                 │◀── final reply─│                │
-   │                  │◀── response ────│                │                │
-   │◀── shows reply ──│                 │                │                │
+│              Conversation Workflow                   │
+└───────────────────────┬─────────────────────────────┘
+                        │
+                        ▼
+┌─────────────────────────────────────────────────────┐
+│                  Chat Agent                          │
+│            (Main entry point)                        │
+└───────────────────────┬─────────────────────────────┘
+                        │ hands off to
+                        ▼
+┌─────────────────────────────────────────────────────┐
+│                 Routing Agent                        │
+│         (Decides which specialist to use)            │
+└───────┬───────────────┬───────────────┬─────────────┘
+        │               │               │
+        ▼               ▼               ▼
+┌──────────────┐ ┌──────────────┐ ┌──────────────────┐
+│Resume Agent  │ │Contact Agent │ │Notification Agent│
+│(Resume Q's)  │ │(Contact info)│ │(Unknown Q's)     │
+└──────┬───────┘ └──────┬───────┘ └────────┬─────────┘
+       │                │                   │
+       ▼                ▼                   ▼
+┌──────────────┐ ┌──────────────┐ ┌──────────────────┐
+│Resume Tools  │ │Contact Tools │ │Notification Tool │
+└──────┬───────┘ └──────┬───────┘ └────────┬─────────┘
+       │                │                   │
+       ▼                ▼                   ▼
+┌──────────────┐ ┌──────────────┐ ┌──────────────────┐
+│Resume Service│ │Contact       │ │Pushover Service  │
+│              │ │Service       │ │                  │
+└──────────────┘ └──────────────┘ └──────────────────┘
 ```
 
 ---
@@ -155,25 +159,42 @@ Activate it:
 uv sync
 ```
 
+Or with pip:
+```bash
+pip install -r requirements.txt
+```
+
 ### 4. Set up your `.env` file
 
-Create a `.env` file in the project root:
+Create a `.env` file in the project root (use `.env.example` as template):
 
 ```env
-GROQ_API_KEY=your_groq_api_key_here
+# Required
+OPENAI_API_KEY=your_openai_api_key_here
+
+# Optional - for notifications
 PUSHOVER_USER=your_pushover_user_key
 PUSHOVER_TOKEN=your_pushover_app_token
+
+# Persona Configuration
 OWNER_NAME=Your Full Name
+
+# Contact Information
+CONTACT_EMAIL=your_email@example.com
+CONTACT_LINKEDIN=https://linkedin.com/in/your-profile
+CONTACT_GITHUB=https://github.com/your-username
+
+# Logging (DEBUG, INFO, WARNING, ERROR, CRITICAL)
+LOG_LEVEL=INFO
 ```
 
 > **Where to get these keys?**
-> - Groq API key → [console.groq.com](https://console.groq.com)
+> - OpenAI API key → [platform.openai.com/api-keys](https://platform.openai.com/api-keys)
 > - Pushover keys → [pushover.net](https://pushover.net) (create an account + an app)
 
-### 5. Add your resume and summary
+### 5. Add your resume
 
-- Place your resume PDF at `data/Sayan-Resume.pdf` (or update `RESUME_PATH` in `config.py`)
-- Place a short text bio at `data/summary.txt`
+- Place your resume PDF at `data/Sayan-Resume.pdf` (or update `RESUME_PATH` in `app/services/resume_service.py`)
 
 ### 6. Run the app
 
@@ -184,7 +205,7 @@ uv run main.py
 Or directly:
 
 ```bash
-streamlit run app/ui/streamlit_app.py
+streamlit run main.py
 ```
 
 The app will open at `http://localhost:8501`
@@ -197,24 +218,132 @@ The app will open at `http://localhost:8501`
 pytest tests/test_app.py -v
 ```
 
-All 14 tests should pass.
+All 19 tests should pass.
 
 ---
 
 ## Environment Variables Reference
 
-| Variable | Required | Description |
-|----------|----------|-------------|
-| `GROQ_API_KEY` | ✅ | API key for Groq (runs the LLM) |
-| `PUSHOVER_USER` | ✅ | Your Pushover user key |
-| `PUSHOVER_TOKEN` | ✅ | Your Pushover app token |
-| `OWNER_NAME` | ❌ | Your name (defaults to `Sayan Karmakar`) |
+| Variable | Required | Description | Default |
+|----------|----------|-------------|---------|
+| `OPENAI_API_KEY` | ✅ | API key for OpenAI (runs the LLM) | - |
+| `PUSHOVER_USER` | ❌ | Your Pushover user key | None |
+| `PUSHOVER_TOKEN` | ❌ | Your Pushover app token | None |
+| `OWNER_NAME` | ❌ | Your name | `Sayan Karmakar` |
+| `CONTACT_EMAIL` | ❌ | Your email address | `your_email@example.com` |
+| `CONTACT_LINKEDIN` | ❌ | Your LinkedIn URL | `https://linkedin.com/in/your-profile` |
+| `CONTACT_GITHUB` | ❌ | Your GitHub URL | `https://github.com/your-profile` |
+| `LOG_LEVEL` | ❌ | Logging level | `INFO` |
 
 ---
 
-## Important Notes for Beginners
+## Docker Deployment
+
+Build the Docker image:
+
+```bash
+docker build -t persona-bot .
+```
+
+Run the container:
+
+```bash
+docker run -p 8501:8501 --env-file .env persona-bot
+```
+
+---
+
+## Agent Architecture
+
+The bot uses a multi-agent architecture:
+
+1. **Chat Agent** - Main entry point, hands off to Routing Agent
+2. **Routing Agent** - Analyzes the question and routes to the appropriate specialist:
+   - **Resume Agent** - Answers questions about experience, skills, education, projects
+   - **Contact Agent** - Provides contact information (email, LinkedIn, GitHub)
+   - **Notification Agent** - Handles unrelated questions and notifies you via Pushover
+
+Each agent has access to specific tools:
+- Resume Agent → `get_resume_summary()`, `get_full_resume()`
+- Contact Agent → `get_contact_information()`
+- Notification Agent → `send_notification()`
+
+---
+
+## Features
+
+✅ Multi-agent architecture for specialized responses
+✅ Resume parsing from PDF
+✅ Configurable via environment variables
+✅ Push notifications for unknown questions
+✅ Comprehensive error handling
+✅ Logging to file and console
+✅ Docker support
+✅ Unit tests
+✅ Type hints throughout
+
+---
+
+## Important Notes
 
 - **Never commit your `.env` file** — it contains secret keys. It's already in `.gitignore`.
-- The bot only knows what's in your resume and summary — keep them up to date.
+- The bot only knows what's in your resume — keep it up to date.
 - Pushover is a paid app (~$5 one-time) but has a free trial. It sends notifications to your phone.
-- The AI model runs on Groq's servers — you need an internet connection.
+- The AI model runs on OpenAI's servers — you need an internet connection.
+- Logs are stored in `logs/persona_bot.log` for debugging and monitoring.
+
+---
+
+## Customization
+
+### Change the AI Model
+
+Edit `.env`:
+```env
+model_name=gpt-4o  # or gpt-4-turbo, gpt-3.5-turbo
+```
+
+### Adjust Resume Summary Length
+
+Edit `app/core/constants.py`:
+```python
+RESUME_SUMMARY_MAX_LENGTH = 3000  # Change from 2500
+```
+
+### Modify Agent Instructions
+
+Edit the prompt files in `app/prompts/`:
+- `system_prompt.txt` - Main chat agent
+- `resume_prompt.txt` - Resume specialist
+
+---
+
+## Troubleshooting
+
+### "OPENAI_API_KEY is required" error
+- Make sure you've created a `.env` file with your API key
+- Verify the key starts with `sk-`
+
+### Resume not loading
+- Check the file path in `app/services/resume_service.py`
+- Ensure the PDF is readable (not password-protected)
+
+### Pushover notifications not working
+- Verify `PUSHOVER_USER` and `PUSHOVER_TOKEN` are set in `.env`
+- Check logs in `logs/persona_bot.log` for error messages
+
+### Tests failing
+- Run `pytest tests/test_app.py -v` to see detailed errors
+- Ensure all dependencies are installed: `uv sync`
+
+---
+
+## Contributing
+
+Feel free to open issues or submit pull requests!
+
+---
+
+## License
+
+MIT License - feel free to use this for your own persona bot!
