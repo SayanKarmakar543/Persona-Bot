@@ -4,9 +4,16 @@ from agents import OpenAIChatCompletionsModel
 from app.core.config import settings
 
 
-client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
+# Configure client based on provider
+if settings.LLM_PROVIDER == "bedrock":
+    client = AsyncOpenAI(
+        base_url="https://bedrock-mantle.ap-south-1.api.aws/v1",
+        api_key=settings.LLM_API_KEY
+    )
+else:  # openai
+    client = AsyncOpenAI(api_key=settings.LLM_API_KEY)
 
 model = OpenAIChatCompletionsModel(
-    model=settings.model_name,
-    openai_client=client,
+    model=settings.MODEL_NAME,
+    openai_client=client
 )

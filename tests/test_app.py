@@ -144,11 +144,20 @@ def test_pushover_send_connection_error():
 
 # --- Config Tests ---
 
-def test_settings_validates_openai_key():
+def test_settings_validates_llm_api_key():
     from pydantic import ValidationError
     
-    with patch.dict("os.environ", {"OPENAI_API_KEY": ""}):
-        with pytest.raises(ValidationError, match="OPENAI_API_KEY is required"):
+    with patch.dict("os.environ", {"LLM_API_KEY": "", "LLM_PROVIDER": "openai", "MODEL_NAME": "gpt-4o-mini"}):
+        with pytest.raises(ValidationError, match="LLM_API_KEY is required"):
+            from app.core.config import Settings
+            Settings()
+
+
+def test_settings_validates_llm_provider():
+    from pydantic import ValidationError
+    
+    with patch.dict("os.environ", {"LLM_API_KEY": "test-key", "LLM_PROVIDER": "invalid-provider", "MODEL_NAME": "gpt-4o-mini"}):
+        with pytest.raises(ValidationError, match="Invalid LLM_PROVIDER"):
             from app.core.config import Settings
             Settings()
 
@@ -156,8 +165,8 @@ def test_settings_validates_openai_key():
 def test_settings_validates_model_name():
     from pydantic import ValidationError
     
-    with patch.dict("os.environ", {"OPENAI_API_KEY": "sk-test123", "model_name": "invalid-model"}):
-        with pytest.raises(ValidationError, match="Invalid model_name"):
+    with patch.dict("os.environ", {"LLM_API_KEY": "test-key", "LLM_PROVIDER": "openai", "MODEL_NAME": "invalid-model"}):
+        with pytest.raises(ValidationError, match="Invalid MODEL_NAME"):
             from app.core.config import Settings
             Settings()
 
@@ -165,7 +174,7 @@ def test_settings_validates_model_name():
 def test_settings_validates_log_level():
     from pydantic import ValidationError
     
-    with patch.dict("os.environ", {"OPENAI_API_KEY": "sk-test123", "LOG_LEVEL": "INVALID"}):
+    with patch.dict("os.environ", {"LLM_API_KEY": "test-key", "LLM_PROVIDER": "openai", "MODEL_NAME": "gpt-4o-mini", "LOG_LEVEL": "INVALID"}):
         with pytest.raises(ValidationError, match="Invalid LOG_LEVEL"):
             from app.core.config import Settings
             Settings()

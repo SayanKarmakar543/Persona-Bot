@@ -192,10 +192,10 @@ def render_sidebar():
             st.rerun()
         
         st.markdown("---")
-        st.markdown("""
+        st.markdown(f"""
         <div style="text-align: center; color: rgba(255, 255, 255, 0.7); font-size: 12px;">
-            <p>Powered by OpenAI GPT-4o-mini</p>
-            <p>Built with ❤️ using Streamlit</p>
+            <p>Powered by AI • Built with Streamlit</p>
+            <p style="margin-top: 8px;">© {settings.OWNER_NAME} • All rights reserved</p>
         </div>
         """, unsafe_allow_html=True)
 

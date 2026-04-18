@@ -3,14 +3,14 @@ from pydantic import field_validator
 
 
 class Settings(BaseSettings):
-    OPENAI_API_KEY: str
-    # groq_api_key: str | None = None
-    # gemini_api_key: str | None = None
+    # LLM Configuration
+    LLM_PROVIDER: str  # Options: "openai" or "bedrock"
+    LLM_API_KEY: str
 
     PUSHOVER_USER: str | None = None
     PUSHOVER_TOKEN: str | None = None
 
-    model_name: str = "gpt-4o-mini"
+    MODEL_NAME: str
 
     # Persona Configuration
     OWNER_NAME: str = "Sayan Karmakar"
@@ -28,21 +28,27 @@ class Settings(BaseSettings):
         extra="ignore"
     )
 
-    @field_validator("OPENAI_API_KEY")
+    @field_validator("LLM_PROVIDER")
     @classmethod
-    def validate_openai_key(cls, v: str) -> str:
+    def validate_provider(cls, v: str) -> str:
+        valid_providers = ["openai", "bedrock"]
+        v_lower = v.lower()
+        if v_lower not in valid_providers:
+            raise ValueError(
+                f"Invalid LLM_PROVIDER: {v}. Valid options are: {', '.join(valid_providers)}"
+            )
+        return v_lower
+
+    @field_validator("LLM_API_KEY")
+    @classmethod
+    def validate_api_key(cls, v: str) -> str:
         if not v or v.strip() == "":
             raise ValueError(
-                "OPENAI_API_KEY is required. Please set it in your .env file. "
-                "Get your API key from: https://platform.openai.com/api-keys"
-            )
-        if not v.startswith("sk-"):
-            raise ValueError(
-                "OPENAI_API_KEY appears to be invalid. It should start with 'sk-'"
+                "LLM_API_KEY is required. Please set it in your .env file."
             )
         return v
 
-    @field_validator("model_name")
+    @field_validator("MODEL_NAME")
     @classmethod
     def validate_model_name(cls, v: str) -> str:
         valid_models = [
@@ -51,10 +57,11 @@ class Settings(BaseSettings):
             "gpt-4-turbo",
             "gpt-4",
             "gpt-3.5-turbo",
+            "openai.gpt-oss-120b",
         ]
         if v not in valid_models:
             raise ValueError(
-                f"Invalid model_name: {v}. Valid options are: {', '.join(valid_models)}"
+                f"Invalid MODEL_NAME: {v}. Valid options are: {', '.join(valid_models)}"
             )
         return v
 
